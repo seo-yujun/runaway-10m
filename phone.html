@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1018">
+  <title>운전원 체험 · 폭주 10분</title>
+  <!--
+    휴대폰 운전원 체험. 계기판 계산은 같은 폴더의 js/operator-game.js → js/sim.js → js/reactor.js를 쓴다.
+    보내는 값: 닉네임(8자 이내), 반응시간(ms) 숫자, 고른 버튼 이름뿐. 키나 비밀값은 없다.
+  -->
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; min-height: 100%; background: #0b1018; color: #f4f6fa;
+      font-family: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+      -webkit-user-select: none; user-select: none; touch-action: manipulation; overscroll-behavior: none;
+    }
+    main { padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; }
+    h1 { font-size: 24px; margin: 4px 0 2px; }
+    .sub { color: #aab4c3; font-size: 18px; margin: 0 0 12px; }
+    .screen { display: none; }
+    .screen.on { display: block; }
+    label { font-size: 18px; margin-bottom: 8px; display: block; }
+    input[type="text"] {
+      width: 100%; font-size: 22px; padding: 14px; border-radius: 12px;
+      border: 2px solid #3a4556; background: #151d2a; color: #fff; -webkit-user-select: text; user-select: text;
+    }
+    .main-btn { width: 100%; font-size: 24px; font-weight: 800; padding: 18px; margin-top: 16px; border-radius: 14px; border: none; background: #ffd23f; color: #111; }
+    .main-btn.secondary { background: #2b3648; color: #fff; font-size: 20px; }
+    .howto { font-size: 18px; line-height: 1.6; background: #151d2a; border-radius: 12px; padding: 12px 14px; margin-top: 14px; }
+    .big { font-size: 40px; font-weight: 900; text-align: center; margin: 14px 0 4px; color: #ffd23f; }
+    .center { text-align: center; font-size: 20px; line-height: 1.6; }
+    .status { text-align: center; font-size: 18px; margin-top: 10px; }
+    .look { font-size: 30px; font-weight: 900; text-align: center; margin-top: 16px; }
+    .notice { padding-top: 14px; font-size: 14px; color: #8c96a6; text-align: center; }
+  </style>
+</head>
+<body>
+<main>
+  <section class="screen on" id="s-start">
+    <h1>운전원 체험 · 폭주 10분</h1>
+    <p class="sub">2007년 T2 Laboratories 반응기 사고 교육용 시뮬레이터</p>
+    <label for="nick">닉네임 (선택, 8자 이내)</label>
+    <input type="text" id="nick" maxlength="8" autocomplete="off" placeholder="예: 심사위원1">
+    <div class="howto">
+      ① 시작을 누르면 반응기 계기판이 나옵니다<br>
+      ② 냉각수가 멈추고 <b>온도 경보</b>가 울리면<br>
+      ③ 알맞은 버튼을 <b>한 번</b> 누르세요<br>
+      ④ 큰 화면에서 금색 '내 반응기'가 다시 돌아갑니다
+    </div>
+    <p class="status" id="ch-warn" hidden></p>
+    <button class="main-btn" id="btn-start">시작</button>
+    <p class="notice">닉네임·반응시간·고른 버튼 이름만 큰 화면으로 보냅니다.</p>
+  </section>
+
+  <section class="screen" id="s-game"><div id="game"></div></section>
+
+  <section class="screen" id="s-result">
+    <h1>내 선택</h1>
+    <div class="big" id="r-value">—</div>
+    <p class="center" id="r-text"></p>
+    <p class="look" id="r-look">큰 화면을 보세요 👀</p>
+    <p class="status" id="r-status">보내는 중…</p>
+    <button class="main-btn secondary" id="btn-resend" hidden>다시 보내기</button>
+    <button class="main-btn secondary" id="btn-again">다시 하기</button>
+    <p class="notice">교육용 단순 모델 · 시간은 실제보다 30배 빠르게 흘렀습니다(가정)</p>
+  </section>
+</main>
+<script type="module">
+import { createOperatorGame } from './js/operator-game.js';
+import { BUTTONS, PHONE_SPEED } from './js/sim.js';
+
+const RELAY = 'https://ntfy.sh/';
+const $ = (id) => document.getElementById(id);
+// ?ch=<주제> (QR에 들어 있음). 형식이 맞을 때만 보낸다.
+const ch = new URLSearchParams(location.search).get('ch') || '';
+const chOk = /^runaway-[a-z0-9]{8}$/.test(ch);
+if (!chOk) {
+  $('ch-warn').hidden = false;
+  $('ch-warn').textContent = '큰 화면의 QR로 들어오면 결과가 전송됩니다(지금은 연습만 가능)';
+}
+const show = (id) => { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); };
+
+let payload = null;
+async function send() {
+  if (!chOk) {
+    $('r-status').textContent = 'QR로 들어오지 않아 전송하지 않았어요(연습 모드)';
+    $('r-look').hidden = true;
+    return;
+  }
+  $('r-status').textContent = '보내는 중…';
+  $('btn-resend').hidden = true;
+  try {
+    const ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort(), 8000);
+    // 본문만 보내는 단순 요청(추가 헤더 없음)
+    const res = await fetch(RELAY + ch, { method: 'POST', body: JSON.stringify(payload), signal: ctrl.signal });
+    clearTimeout(to);
+    if (!res.ok) throw new Error(String(res.status));
+    $('r-status').textContent = '✓ 보냈어요';
+  } catch {
+    $('r-status').textContent = '✕ 보내지 못했어요. 와이파이를 확인하고 다시 보내기를 눌러 주세요';
+    $('btn-resend').hidden = false;
+  }
+}
+
+const game = createOperatorGame($('game'), {
+  onDone: ({ button, ms }) => {
+    payload = { nick: ($('nick').value || '').trim().slice(0, 8), ms, button };
+    const ok = BUTTONS[button].ok;
+    $('r-value').textContent = `${ok ? '✓' : '✕'} ${BUTTONS[button].name}`;
+    $('r-text').innerHTML = button === 'none'
+      ? '경보 뒤 아무 버튼도 누르지 않았어요'
+      : `경보 뒤 <b>${(ms / 1000).toFixed(2)}초</b> 만에 눌렀어요<br>(반응기 시간으로 약 ${Math.round((ms / 1000) * PHONE_SPEED)}초)`;
+    $('r-look').hidden = false;
+    send(); // 바로 보낸다(2초 안에 큰 화면 반영)
+    setTimeout(() => show('s-result'), 700);
+  },
+});
+
+$('btn-start').addEventListener('click', () => { show('s-game'); game.start(); });
+$('btn-resend').addEventListener('click', send);
+$('btn-again').addEventListener('click', () => { game.stop(); show('s-start'); });
+</script>
+</body>
+</html>

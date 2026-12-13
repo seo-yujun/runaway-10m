@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>폭주 10분 — T2 Laboratories 반응기 사고(2007) 교육용 시뮬레이터</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene" aria-label="T2 Laboratories 공장 3D 장면(가상 재구성)"></canvas>
+  <div id="flash" class="flash" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="when">2007년 12월 19일 · 미국 플로리다주 잭슨빌 · T2 Laboratories</div>
+    <div id="story-bar" class="story-bar" hidden aria-live="off">
+      <span id="story-scene">대본 1/8</span>
+      <span id="story-time">0:00 / 5:00</span>
+      <span id="story-mode">자동</span>
+      <span id="story-late" class="late0">✓ 제시간</span>
+    </div>
+    <div class="clock" id="clock" aria-live="off">13:22:00</div>
+    <div class="playctl">
+      <button id="btn-story" title="5분 자동 시연 시작 (S)">🎬 자동 시연 (S)</button>
+      <button id="btn-help" title="도움말 (H)">❓ 도움말 (H)</button>
+      <button id="btn-play" title="재생/일시정지 (P)">▶ 시작</button>
+      <button id="btn-reset" title="처음으로">⟲ 처음</button>
+      <span class="speeds" role="group" aria-label="배속">
+        <button data-speed="1" aria-pressed="true">1×</button>
+        <button data-speed="5">5×</button>
+        <button data-speed="20">20×</button>
+      </span>
+    </div>
+  </header>
+  <button id="panel-toggle" class="panel-toggle" aria-controls="panel" aria-expanded="true">☰ 메뉴</button>
+  <aside id="panel" class="panel">
+    <h2>시나리오</h2>
+    <div class="scenarios" role="radiogroup" aria-label="시나리오">
+      <button data-scn="actual" aria-pressed="true">실제 경과</button>
+      <button data-scn="emergency">빠른 비상 냉각</button>
+      <button data-scn="quench">반응 중지제</button>
+      <button data-scn="semibatch">설계부터 다르게</button>
+    </div>
+    <label class="slider">비상 조치: 냉각 상실 <b id="action-val">2분 00초</b> 뒤
+      <input type="range" id="action" min="0" max="600" step="10" value="120">
+    </label>
+    <label><input type="checkbox" id="compare" checked> 4개 비교 그래프</label>
+    <h2>📱 운전원 체험</h2>
+    <div class="phone-box">
+      <div id="qr-box" class="qr-box" role="button" tabindex="0" title="누르면 QR을 크게 봅니다"></div>
+      <p class="small" id="relay-status">중계: 연결 중…</p>
+      <button id="btn-kbd" title="휴대폰이나 인터넷이 없을 때">⌨ 키보드 체험 (R)</button>
+      <details class="phone-url">
+        <summary>휴대폰 주소 설정</summary>
+        <input type="text" id="phone-url" placeholder="https://아이디.github.io/runaway-10m/phone.html" aria-label="휴대폰 체험 주소">
+        <button id="phone-url-save">저장</button>
+        <p class="small" id="phone-url-note"></p>
+      </details>
+    </div>
+    <h2>Claude 도우미</h2>
+    <div class="ai-btns">
+      <button data-ai="alarm_message">경보문 만들기</button>
+      <button data-ai="cause_analysis">원인 분석</button>
+      <label class="small">물질 정보
+        <select id="ai-material">
+          <option>MCMT</option>
+          <option>금속 나트륨</option>
+          <option>수소</option>
+        </select>
+      </label>
+      <button data-ai="material_info">물질 위험성 보기</button>
+    </div>
+    <h2>시점</h2>
+    <div class="views">
+      <button data-view="overview" aria-pressed="true">1 전체</button>
+      <button data-view="reactor">2 반응기</button>
+      <button data-view="control">3 제어실</button>
+      <button data-view="neighbor">4 이웃 건물</button>
+    </div>
+    <h2>화면</h2>
+    <label><input type="checkbox" id="fps-toggle"> fps 표시 (G)</label>
+    <label><input type="checkbox" id="auto-quality" checked> 화질 자동 낮춤</label>
+    <label><input type="checkbox" id="sound" checked> 소리(클릭 후)</label>
+    <p class="small">화질: <span id="quality">높음</span></p>
+  </aside>
+
+  <aside class="hud" aria-label="반응기 상태">
+    <div class="nums">
+      <div class="num"><span class="lbl">온도</span><span class="big" id="v-temp">175.0°C</span><span class="sub" id="v-tempf">(347°F)</span></div>
+      <div class="num"><span class="lbl">압력</span><span class="big" id="v-pres">4.0 bar</span><span class="sub">파열판 400 psig</span></div>
+    </div>
+    <div class="status">
+      <div id="v-cool">✓ 냉각 정상</div>
+      <div id="v-left">폭주까지(추정): —</div>
+    </div>
+    <canvas id="g-temp" class="graph"></canvas>
+    <canvas id="g-pres" class="graph"></canvas>
+    <ul class="legend" id="legend"></ul>
+    <p class="hint" id="lc-text">마지막 순간: 계산 중…</p>
+  </aside>
+
+  <div id="caption" class="caption" aria-live="polite"></div>
+  <div id="fps" class="fps" hidden></div>
+  <div id="loading" class="loading">불러오는 중…</div>
+
+  <section id="ai-card" class="ai-card" hidden aria-live="polite">
+    <div class="ai-head">
+      <span id="ai-badge" class="ai-badge">—</span>
+      <button id="ai-close" aria-label="닫기">✕ 닫기</button>
+    </div>
+    <h2 id="ai-title">Claude 도우미</h2>
+    <div id="ai-body"></div>
+    <p class="ai-foot" id="ai-foot"></p>
+  </section>
+
+  <section id="mine-card" class="mine-card" hidden aria-live="polite">
+    <div class="ai-head"><b class="mine-tag">🟡 내 반응기</b><button id="mine-close" aria-label="닫기">✕ 닫기</button></div>
+    <p class="mine-big" id="mine-big"></p>
+    <p id="mine-text"></p>
+    <ul class="mine-recent" id="mine-recent"></ul>
+    <p class="ai-foot">휴대폰 계기판은 30배 빠르게 흐릅니다(가정) · 교육용 가정 모델</p>
+  </section>
+
+  <div id="qr-big" class="qr-big" hidden>
+    <div class="qr-big-inner">
+      <p class="qr-big-title">📱 휴대폰 카메라로 찍고 운전원이 되어 보세요</p>
+      <div id="qr-big-box"></div>
+      <p class="small">아무 곳이나 누르면 닫힙니다</p>
+    </div>
+  </div>
+
+  <section id="kbd" class="kbd" hidden aria-label="키보드 운전원 체험">
+    <div class="kbd-inner">
+      <div class="ai-head"><b>⌨ 키보드 운전원 체험</b><button id="kbd-close">✕ 닫기 (Esc)</button></div>
+      <p class="small">경보가 울리면 1·2·3 키나 마우스로 버튼을 누르세요</p>
+      <div id="kbd-game"></div>
+    </div>
+  </section>
+
+  <section id="title-card" class="title-card" hidden>
+    <h1>폭주 10분</h1>
+    <p class="t-when">2007년 12월 19일 오후 · 미국 플로리다주 잭슨빌 · T2 Laboratories</p>
+    <p class="t-sub">냉각 문제를 알린 뒤 10분 — 반응기에서 무슨 일이 일어났을까</p>
+    <p class="t-note">교육용 단순 모델 · 가정값 포함 · CSB 조사 보고서(2009) 기반 재구성</p>
+  </section>
+
+  <section id="conclude" class="conclude" hidden aria-live="polite">
+    <h2>CSB의 결론</h2>
+    <div id="conclude-facts"></div>
+    <h3>설계로 막는 방법 (이 시뮬레이터에서 비교, 가정 모델)</h3>
+    <ul>
+      <li>✓ 설계부터 다르게: 원료를 나눠 넣는 세미배치 — 반응기에 쌓이는 양이 적어 폭주 힘이 작다</li>
+      <li>✓ 폭주 압력을 빼낼 수 있는 큰 비상 배출 장치</li>
+      <li>✓ 냉각 장치에 예비 설계(한 곳이 고장 나도 냉각 유지)</li>
+    </ul>
+  </section>
+
+  <section id="memorial" class="memorial" hidden aria-live="polite">
+    <div class="m-inner">
+      <p class="m-head">이 사고로 숨진 직원 4명을 기억합니다.</p>
+      <div id="memorial-facts"></div>
+      <p class="m-last">신호는 10분 전부터 있었다.<br>막는 힘은 그보다 훨씬 앞, 설계에 있다.</p>
+      <p class="m-src" id="memorial-src"></p>
+    </div>
+  </section>
+
+  <section id="help" class="help" hidden aria-label="도움말">
+    <div class="help-inner">
+      <div class="ai-head"><h2>도움말 · 키</h2><button id="help-close">✕ 닫기 (H)</button></div>
+      <table>
+        <tr><th>S</th><td>5분 자동 시연 시작(처음부터)</td></tr>
+        <tr><th>Space / →</th><td>다음 장면</td></tr>
+        <tr><th>←</th><td>이전 장면(수동으로 바뀜)</td></tr>
+        <tr><th>P</th><td>일시정지 / 다시 재생</td></tr>
+        <tr><th>M</th><td>수동 ↔ 자동 진행 바꾸기</td></tr>
+        <tr><th>F</th><td>전체 화면</td></tr>
+        <tr><th>H</th><td>이 도움말</td></tr>
+        <tr><th>R</th><td>키보드 운전원 체험(휴대폰이 없을 때)</td></tr>
+        <tr><th>1 ~ 4</th><td>시점: 전체 · 반응기 · 제어실 · 이웃 건물</td></tr>
+        <tr><th>G</th><td>fps 표시</td></tr>
+        <tr><th>Esc</th><td>큰 QR·체험 창 닫기</td></tr>
+      </table>
+      <p class="small">타이머: 대본보다 1초 이상 늦으면 ⚠ 주황, 30초 이상 늦으면 ✕ 빨강으로 글자와 함께 표시합니다. 발표 5분은 가정값입니다.</p>
+    </div>
+  </section>
+
+  <section id="after" class="after" hidden aria-live="polite">
+    <h2>실제 사고에서는 작업자들이 대피하지 못했습니다.</h2>
+    <p class="why">이 장면은 사람이 다치는 모습을 그리지 않기 위해, 작업자들이 이미 대피한 것으로 연출했습니다.</p>
+    <div id="after-facts"></div>
+    <button id="after-close">닫기</button>
+  </section>
+
+  <footer class="notice">교육용 단순 모델 · 가정값 포함 · CSB 조사 보고서(2009) 기반 재구성</footer>
+
+  <script src="vendor/qrcode.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
